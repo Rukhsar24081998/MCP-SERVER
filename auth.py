@@ -12,7 +12,7 @@ SCOPES = [
 def get_creds():
     creds = None
     
-    # 1. Load from Environment Variable (for Render)
+    # 1. Load from Environment Variable (for Railway/Render/Cloud)
     env_token = os.environ.get("GOOGLE_TOKEN_JSON")
     if env_token:
         creds = Credentials.from_authorized_user_info(json.loads(env_token), SCOPES)
@@ -32,7 +32,11 @@ def get_creds():
             creds.refresh(Request())
         else:
             if is_deployed:
-                raise Exception("Missing GOOGLE_TOKEN_JSON env var or token is totally invalid.")
+                raise Exception(
+                    "Missing or invalid GOOGLE_TOKEN_JSON env var. "
+                    "Run 'python3 auth.py' locally to generate token.json, "
+                    "then set GOOGLE_TOKEN_JSON in your Railway dashboard."
+                )
 
             # Local flow
             flow = InstalledAppFlow.from_client_secrets_file("credentials.json", SCOPES)
@@ -44,3 +48,10 @@ def get_creds():
                 token.write(creds.to_json())
                 
     return creds
+
+if __name__ == "__main__":
+    creds = get_creds()
+    if creds and creds.valid:
+        print("✅ Token generated and saved to token.json successfully!")
+    else:
+        print("❌ Failed to generate valid credentials.")

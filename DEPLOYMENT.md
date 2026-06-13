@@ -1,88 +1,203 @@
-# Railway Deployment Plan — saksham-mcp-server
+# 🚀 Railway Deployment Plan — saksham-mcp-server
 
-This document walks through deploying the FastAPI-based MCP server to [Railway](https://railway.app).
+A step-by-step guide to deploying the FastAPI-based Google MCP Server on [Railway](https://railway.app).
 
-## 1. Prerequisites
+---
 
-- `token.json` generated locally via `python -c "from auth import get_creds; get_creds()"` (requires `credentials.json` from Google Cloud Console)
-- `credentials.json` present locally
-- Both files are git-ignored (see `.gitignore`) — they will be pushed to Railway as **environment variables**, never committed
-- A Railway account and either the Railway CLI (`npm i -g @railway/cli`) or access to the Railway dashboard
+## 📋 Prerequisites
 
-## 2. Code/config changes (already applied)
+Before deploying, make sure you have completed these steps locally:
 
-### a. Platform-agnostic deployment detection
-- `auth.py` now treats `RENDER`, `RAILWAY_ENVIRONMENT`, or `IS_DEPLOYED` as "running in the cloud" — disables the interactive OAuth flow and skips writing `token.json` to disk
-- `server.py` auto-approves actions when `AUTO_APPROVE=true` OR when either `RENDER` / `RAILWAY_ENVIRONMENT` is set
+| # | Requirement | How to verify |
+|---|-------------|---------------|
+| 1 | **Google Cloud OAuth credentials** | `credentials.json` exists in project root |
+| 2 | **OAuth token generated** | Run `python3 auth.py` locally → authorize in browser → `token.json` created |
+| 3 | **Railway account** | Sign up at [railway.app](https://railway.app) |
+| 4 | **GitHub repo** | Code pushed to a GitHub repository |
+| 5 | *(Optional)* **Railway CLI** | `npm i -g @railway/cli` for CLI-based deployment |
 
-### b. Railway service config
-- `railway.toml` — Nixpacks builder, uvicorn start command bound to `$PORT`, health check on `/`
-- `.python-version` — pins Python to `3.11.9` (matches the previous Render config)
+> ⚠️ **Important**: `credentials.json` and `token.json` are git-ignored (as they should be). They will be passed to Railway as **environment variables**, never committed to the repo.
 
-### c. Secrets hygiene
-- `.gitignore` already excludes `credentials.json`, `token.json`, and `.env`
+---
 
-## 3. Deploy steps
+## 🏗️ Project Architecture
 
-### Option A — CLI
+```
+saksham-mcp-server/
+├── server.py             # FastAPI app — main entry point
+├── auth.py               # Google OAuth2 credential management
+├── docs_tool.py          # Google Docs append tool
+├── gmail_tool.py         # Gmail draft creation tool
+├── railway.toml          # Railway build & deploy config
+├── .python-version       # Pins Python to 3.11.9
+├── requirements.txt      # Python dependencies
+├── credentials.json      # (git-ignored) Google OAuth client secrets
+├── token.json            # (git-ignored) Generated OAuth token
+└── .gitignore            # Excludes secrets from git
+```
+
+---
+
+## 🔧 Configuration Files
+
+### `railway.toml` (already configured)
+```toml
+[build]
+builder = "NIXPACKS"
+
+[deploy]
+startCommand = "uvicorn server:app --host 0.0.0.0 --port $PORT"
+healthcheckPath = "/"
+healthcheckTimeout = 100
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5
+```
+
+### `.python-version`
+```
+3.11.9
+```
+
+---
+
+## 🔑 Environment Variables
+
+Set these in Railway **before** triggering the first deploy:
+
+| Variable | Value | Required | Notes |
+|---|---|---|---|
+| `AUTO_APPROVE` | `true` | ✅ Yes | Skips the interactive y/n approval prompt (designed for local use only) |
+| `GOOGLE_CREDENTIALS_JSON` | *Full contents of `credentials.json`* | ✅ Yes | Re-created as a file on cold start by `server.py` |
+| `GOOGLE_TOKEN_JSON` | *Full contents of `token.json`* | ✅ Yes | Loaded by `auth.py` to authenticate with Google APIs |
+| `PYTHON_VERSION` | `3.11.9` | ❌ Optional | Only needed if `.python-version` file is missing |
+
+> `PORT` and `RAILWAY_ENVIRONMENT` are injected automatically by Railway — do **not** set them manually.
+
+---
+
+## 📝 Deploy Steps
+
+### Option A — Dashboard (Recommended for first-time)
+
+1. Go to [railway.app/new](https://railway.app/new)
+2. Click **"Deploy from GitHub Repo"** → select `saksham-mcp-server`
+3. **Before the first deploy completes**, go to the **Variables** tab and add:
+   - `AUTO_APPROVE` = `true`
+   - `GOOGLE_CREDENTIALS_JSON` = *(paste full contents of `credentials.json`)*
+   - `GOOGLE_TOKEN_JSON` = *(paste full contents of `token.json`)*
+4. Go to **Settings → Networking** → click **"Generate Domain"** to get a public URL
+5. Railway will auto-build using Nixpacks and deploy
+
+### Option B — CLI
 
 ```bash
+# 1. Login to Railway
 railway login
-railway init                    # create a new project
-railway link                    # if pulling into an existing project
+
+# 2. Initialize or link project
+railway init                    # new project
+# OR
+railway link                    # existing project
+
+# 3. Set environment variables
 railway variables set AUTO_APPROVE=true
 railway variables set GOOGLE_CREDENTIALS_JSON="$(cat credentials.json)"
 railway variables set GOOGLE_TOKEN_JSON="$(cat token.json)"
-railway up                      # deploy from the local working directory
+
+# 4. Deploy
+railway up
+
+# 5. Generate a public domain (if not done via dashboard)
+railway domain
 ```
 
-### Option B — Dashboard
+---
 
-1. **New Project** → **Deploy from GitHub repo** → select this repo
-2. **Variables** tab → add the three env vars below
-3. **Settings → Networking** → **Generate Domain** to get a public `*.up.railway.app` URL
-4. Push to `main` (or trigger a redeploy) — Railway auto-builds via Nixpacks using `requirements.txt`
+## ✅ Post-Deploy Verification
 
-## 4. Required environment variables
-
-| Variable | Value | Notes |
-|---|---|---|
-| `AUTO_APPROVE` | `true` | Skips the manual y/n approval prompt that exists for local runs |
-| `GOOGLE_CREDENTIALS_JSON` | *full contents of `credentials.json`* | Re-materialized to disk on cold start by `server.py` |
-| `GOOGLE_TOKEN_JSON` | *full contents of `token.json`* | Loaded directly by `auth.py` — never written to disk in deployed mode |
-| `PYTHON_VERSION` | `3.11.9` | Optional — only needed if you don't keep `.python-version` |
-
-`PORT` and `RAILWAY_ENVIRONMENT` are injected automatically by Railway.
-
-## 5. Post-deploy verification
+Replace `<your-service>` with your actual Railway domain:
 
 ```bash
 APP=https://<your-service>.up.railway.app
 
-curl $APP/                     # → {"message":"Google MCP Server is running 🚀"}
-curl $APP/tools                # → list of two tools
+# 1. Health check
+curl $APP/
+# Expected: {"message":"Google MCP Server is running 🚀"}
 
+# 2. List available tools
+curl $APP/tools
+# Expected: [{"name":"append_to_doc",...}, {"name":"create_email_draft",...}]
+
+# 3. Test Google Docs append
 curl -X POST $APP/append_to_doc \
   -H "Content-Type: application/json" \
-  -d '{"doc_id":"<doc-id>","content":"hello from railway"}'
+  -d '{"doc_id":"<your-google-doc-id>","content":"Hello from Railway!"}'
 
+# 4. Test Gmail draft creation
 curl -X POST $APP/create_email_draft \
   -H "Content-Type: application/json" \
-  -d '{"to":"you@example.com","subject":"test","body":"hi"}'
+  -d '{"to":"test@example.com","subject":"Railway Test","body":"Deployed successfully!"}'
 ```
 
-Tail logs with `railway logs` and watch for credential-load issues on cold start.
+Tail live logs:
+```bash
+railway logs
+```
 
-## 6. Token-refresh consideration
+---
 
-Railway containers are **ephemeral** — each redeploy resets the filesystem. The current `auth.py` only persists refreshed tokens to a local file when running locally, so the `GOOGLE_TOKEN_JSON` env var is the source of truth in the cloud.
+## 🔄 How Auth Works in Deployment
 
-- **Simple path**: rely on Google's long-lived refresh token. Re-run `get_creds()` locally periodically and update `GOOGLE_TOKEN_JSON` in Railway when needed
-- **Robust path**: attach a Railway Volume (Settings → Volumes) and persist `token.json` to a mounted directory so refreshes survive redeploys. Would require a small change in `auth.py` to write back to the mount path when `is_deployed` is true
+```
+┌─────────────────────────────────────────────────────┐
+│                   Railway Server                     │
+│                                                      │
+│  1. server.py starts                                 │
+│     └─ Writes GOOGLE_CREDENTIALS_JSON → credentials.json │
+│                                                      │
+│  2. API request comes in                             │
+│     └─ Calls get_creds() in auth.py                  │
+│        ├─ Loads GOOGLE_TOKEN_JSON env var             │
+│        ├─ If token expired → refreshes via Google    │
+│        └─ Returns valid credentials                  │
+│                                                      │
+│  3. Auto-approval (no manual prompt in cloud)        │
+│     └─ RAILWAY_ENVIRONMENT detected → auto-approved  │
+└─────────────────────────────────────────────────────┘
+```
 
-For a hobby/dev MCP server, the simple path is sufficient.
+---
 
-## 7. Optional cleanups
+## 🔐 Token Refresh Considerations
 
-- `render.yaml` can stay (harmless on Railway) or be deleted if you're abandoning Render
+Railway containers are **ephemeral** — filesystem resets on every redeploy. The `GOOGLE_TOKEN_JSON` env var is the single source of truth.
+
+### Simple path (recommended for dev/hobby)
+- Google's refresh token is long-lived
+- `auth.py` auto-refreshes expired access tokens in memory
+- If the refresh token itself expires (rare), re-run `python3 auth.py` locally and update `GOOGLE_TOKEN_JSON` in Railway
+
+### Robust path (for production)
+- Attach a **Railway Volume** (Settings → Volumes)
+- Modify `auth.py` to persist refreshed tokens to the mounted volume
+- This way refreshed tokens survive redeploys
+
+---
+
+## 🛠️ Troubleshooting
+
+| Issue | Cause | Fix |
+|-------|-------|-----|
+| `Missing or invalid GOOGLE_TOKEN_JSON` | Env var not set or token fully expired | Set/update `GOOGLE_TOKEN_JSON` in Railway variables |
+| `credentials.json not found` | `GOOGLE_CREDENTIALS_JSON` env var missing | Set it in Railway variables |
+| Health check fails | App not binding to `$PORT` | Ensure `railway.toml` has `--port $PORT` |
+| `403 access_denied` on OAuth | Email not added as test user | Add your email in Google Cloud Console → OAuth consent screen → Audience |
+| App crashes on cold start | Python version mismatch | Ensure `.python-version` contains `3.11.9` |
+
+---
+
+## 🧹 Optional Cleanups
+
+- `render.yaml` can be removed if you're exclusively using Railway
 - Update `README.md` to reference Railway as the deployment target
+- Consider adding rate limiting or API key auth for production use
