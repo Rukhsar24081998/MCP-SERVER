@@ -1,0 +1,24 @@
+# Google MCP Server — Render Blueprint (free tier).
+# Replaces Railway after trial expiry.
+#
+# Render dashboard: New → Blueprint → connect this repo.
+# Set GOOGLE_CREDENTIALS_JSON and GOOGLE_TOKEN_JSON in the dashboard (sync: false below).
+
+services:
+  - type: web
+    name: mcp-server
+    runtime: python
+    plan: free
+    region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    envVars:
+      - key: AUTO_APPROVE
+        value: "true"
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: GOOGLE_CREDENTIALS_JSON
+        sync: false
+      - key: GOOGLE_TOKEN_JSON
+        sync: false
